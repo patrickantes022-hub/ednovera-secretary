@@ -13,11 +13,11 @@ import {
   testRoster, wrongClass, type Change,
 } from "./scores";
 import {
-  claimStorage, dbName, makeAttendanceFile, makePin, NewerData, openStorage, readClass, refreshRoster, sameRosterContent, StaleClass, writeClass,
-  type Day, type Mark, type PhoneClass, type Pin,
+  basicLosses, claimStorage, dbName, makeAttendanceFile, makePin, NewerData, openStorage, readClass, refreshRoster, sameRosterContent, sentDays,
+  StaleClass, writeClass,
+  type BasicLosses, type Day, type PhoneClass,
 } from "./storage";
-
-const markLabel = { present: "Present", absent: "Absent", tardy: "Late" };
+import { choiceOf, choose, editorHtml, entryText, minuteOf, sameEntry, withDetail, type Choice, type Entry } from "./markEditor";
 const dayLimit = 30;
 
 let db: IDBDatabase;
@@ -60,7 +60,7 @@ function home(): void {
     ${current ? `<p class="home-class">Class: <strong>${escape(current.setup.label)}</strong></p>` : ""}
     ${statusBanner(note)}
     <div class="home-tiles">
-      ${homeTile("attendance", "calendar", "Attendance", "Mark who is absent or late, then send to your teacher.",
+      ${homeTile("attendance", "calendar", "Attendance", "Mark who is absent, late or left class, then send to your teacher.",
         unsent ? `${unsent} ${unsent === 1 ? "day" : "days"} not sent` : "")}
       ${homeTile("tests", "scores", "Test scores", "Type each learner's score for a test.")}
       ${homeTile("answer-checker", "sheets", "Check answer sheets", "Photograph shaded answer sheets.")}
@@ -114,7 +114,9 @@ async function acceptSetup(setup: Setup, flow: ClassScan) {
   if (current.setup.key !== setup.key || setup.rosterVersion < current.setup.rosterVersion) {
     return finishClassScan(flow, "This class-list code is older than the list on your phone. Ask your teacher to open Secretary’s phone and show the latest code.");
   }
-  if (setup.rosterVersion === current.setup.rosterVersion && sameRosterContent(current.setup, setup)) {
+  // A code that only says the teacher's Ednovera now reads (or no longer reads) detailed files is saved too.
+  if (setup.rosterVersion === current.setup.rosterVersion && sameRosterContent(current.setup, setup)
+    && current.setup.attendanceFileMax === setup.attendanceFileMax) {
     return finishClassScan(flow, "This class list is already up to date.");
   }
   if (await save(refreshRoster(current, setup))) {
@@ -230,55 +232,155 @@ function showDay(date: string) {
   const day = current.days[date];
   const roster = rosterOn(current.setup.learners, date);
   const marks: Day["marks"] = { ...day?.marks };
+  const details: NonNullable<Day["details"]> = { ...day?.details };
   let dirty = false;
+  // The learner whose editor is open, the mark being edited there, and what each learner had before each change.
+  let open: { code: string; entry: Entry } | undefined;
+  const history = new Map<string, Entry[]>();
+
   show(`<button id="back">Back to month</button><h1>${dayName(date)}</h1>
-    <p class="quiet">Tap a name to change their mark.</p>
+    <p class="quiet">Tap a name to mark them. Everyone else is present.</p>
     <div class="totals" aria-label="Attendance totals">
-    <span><strong id="present"></strong>Present</span><span><strong id="absent"></strong>Absent</span><span><strong id="tardy"></strong>Late</span></div>
+    <span><strong id="present"></strong>Present</span><span><strong id="absent"></strong>Absent</span><span><strong id="late"></strong>Late</span><span><strong id="left"></strong>Left class</span></div>
     ${roster.length ? `<ul class="rows">${roster.map(({ c, n }) =>
-      `<li><button type="button" class="row" data-code="${c}"><span>${escape(n)}</span><span class="status"></span></button></li>`).join("")}</ul>`
+      `<li><button type="button" class="row" data-code="${c}" aria-expanded="false"><span>${escape(n)}</span><span class="status"></span></button></li>`).join("")}</ul>`
       : "<p>No learners were in this class on this day.</p>"}
     <div class="sticky">${errorSlot}<button class="primary" id="save" ${roster.length ? "" : "disabled"}>Save day</button></div>`);
 
-  function updateRow(button: HTMLButtonElement) {
-    const mark = marks[button.dataset.code!] ?? "present";
+  const entryOf = (code: string): Entry => withDetail(marks[code], details[code] ?? {});
+  const shown = (code: string) => (open?.code === code ? open.entry : entryOf(code));
+  const rowButton = (code: string) => app.querySelector<HTMLButtonElement>(`[data-code="${code}"]`)!;
+
+  function set(code: string, { mark, detail }: Entry) {
+    if (mark) marks[code] = mark; else delete marks[code];
+    if (detail) details[code] = detail; else delete details[code];
+    dirty = true;
+  }
+
+  function commit() {
+    if (!open) return;
+    const { code, entry } = open;
+    const before = entryOf(code);
+    if (sameEntry(before, entry)) return;
+    history.set(code, [...(history.get(code) ?? []), before]);
+    set(code, entry);
+  }
+
+  function updateRow(code: string) {
+    const button = rowButton(code);
+    const entry = shown(code);
     const status = button.querySelector<HTMLElement>(".status")!;
-    status.textContent = markLabel[mark];
-    status.className = "status " + (mark === "tardy" ? "late" : mark);
+    const choice = choiceOf(entry);
+    status.textContent = entryText(entry);
+    status.className = "status " + (choice === "left" ? "late" : choice);
+    button.setAttribute("aria-expanded", String(open?.code === code));
   }
 
   function updateTotals() {
-    const totals = { present: 0, absent: 0, tardy: 0 };
-    for (const { c } of roster) totals[marks[c] ?? "present"]++;
+    const totals = { present: 0, absent: 0, late: 0, left: 0 };
+    for (const { c } of roster) totals[choiceOf(shown(c))]++;
     for (const [mark, count] of Object.entries(totals)) app.querySelector("#" + mark)!.textContent = String(count);
   }
 
-  for (const button of app.querySelectorAll<HTMLButtonElement>("[data-code]")) {
-    updateRow(button);
-    button.onclick = () => {
-      const code = button.dataset.code!;
-      if (!marks[code]) marks[code] = "absent";
-      else if (marks[code] === "absent") marks[code] = "tardy";
-      else delete marks[code];
-      dirty = true;
-      updateRow(button);
+  const canUndo = () => Boolean(open && (!sameEntry(open.entry, entryOf(open.code)) || history.get(open.code)?.length));
+
+  function close() {
+    if (!open) return;
+    const { code } = open;
+    open = undefined;
+    app.querySelector(".mark-editor")?.remove();
+    updateRow(code);
+    updateTotals();
+  }
+
+  // Redraws the open editor and puts the focus back on the control that was used.
+  function render(focus?: string) {
+    if (!open) return;
+    const { code, entry } = open;
+    app.querySelector(".mark-editor")?.remove();
+    const button = rowButton(code);
+    const name = roster.find(learner => learner.c === code)!.n;
+    button.insertAdjacentHTML("afterend", editorHtml(name, entry, canUndo(), date === today()));
+    const editor = button.parentElement!.querySelector<HTMLElement>(".mark-editor")!;
+    const edit = (next: Entry, control?: string) => {
+      open = { code, entry: next };
+      updateRow(code);
       updateTotals();
+      render(control);
+    };
+    for (const control of editor.querySelectorAll<HTMLButtonElement>("[data-choice]")) {
+      control.onclick = () => {
+        const now = new Date();
+        const nowMinute = date === today() ? now.getHours() * 60 + now.getMinutes() : undefined;
+        edit(choose(open!.entry, control.dataset.choice as Choice, nowMinute), `[data-choice="${control.dataset.choice}"]`);
+      };
+    }
+    // The time box is not redrawn while it is being typed in.
+    editor.querySelector<HTMLInputElement>("#mark-time")?.addEventListener("change", event => {
+      const minute = minuteOf((event.currentTarget as HTMLInputElement).value);
+      const kind = open!.entry.detail?.kind ?? (minute === undefined ? undefined : "LATE_ARRIVAL");
+      open = { code, entry: withDetail("tardy", { ...open!.entry.detail, kind, minute }) };
+      updateRow(code);
+      editor.querySelector<HTMLButtonElement>("#undo-mark")!.disabled = !canUndo();
+    });
+    editor.querySelector<HTMLButtonElement>("#clear-time")?.addEventListener("click", () =>
+      edit(withDetail("tardy", { ...open!.entry.detail, minute: undefined }), "#mark-time"));
+    editor.querySelector<HTMLInputElement>("#letter")?.addEventListener("change", event =>
+      edit(withDetail("absent", { ...open!.entry.detail, letterBrought: (event.currentTarget as HTMLInputElement).checked ? true : undefined }), "#letter"));
+    for (const control of editor.querySelectorAll<HTMLButtonElement>("[data-reason]")) {
+      const reason = control.dataset.reason as NonNullable<Entry["detail"]>["reason"];
+      control.onclick = () => edit(withDetail("absent", { ...open!.entry.detail, reason: open!.entry.detail?.reason === reason ? undefined : reason }),
+        `[data-reason="${reason}"]`);
+    }
+    editor.querySelector<HTMLButtonElement>("#undo-mark")!.onclick = () => {
+      // First back to what was saved for this learner; once there, back one saved change.
+      if (sameEntry(open!.entry, entryOf(code))) {
+        const before = history.get(code)?.pop();
+        if (!before) return;
+        set(code, before);
+      }
+      edit(entryOf(code), "#undo-mark:enabled, [data-choice][aria-pressed=true]");
+    };
+    editor.querySelector<HTMLButtonElement>("#save-mark")!.onclick = () => {
+      commit();
+      close();
+      rowButton(code).focus();
+    };
+    if (focus) editor.querySelector<HTMLElement>(focus)?.focus();
+  }
+
+  for (const button of app.querySelectorAll<HTMLButtonElement>("[data-code]")) {
+    const code = button.dataset.code!;
+    updateRow(code);
+    button.onclick = () => {
+      const closing = open?.code === code;
+      commit();
+      close();
+      if (closing) return;
+      open = { code, entry: entryOf(code) };
+      updateRow(code);
+      render();
     };
   }
   updateTotals();
 
-  click("back", () => { if (!dirty || window.confirm("Leave without saving these changes?")) showMonth(); });
+  click("back", () => {
+    const pending = dirty || Boolean(open && !sameEntry(open.entry, entryOf(open.code)));
+    if (!pending || window.confirm("Leave without saving these changes?")) showMonth();
+  });
   const saveButton = app.querySelector<HTMLButtonElement>("#save")!;
   saveButton.onclick = async () => {
     if (!current || saveButton.disabled) return;
+    commit();
+    close();
     saveButton.disabled = true;
     const controls = app.querySelectorAll<HTMLButtonElement>("#back, [data-code]");
     controls.forEach(control => { control.disabled = true; });
     try {
-      const changed = !day || roster.some(({ c }) => marks[c] !== day.marks[c]);
+      const changed = !day || roster.some(({ c }) => !sameEntry(entryOf(c), withDetail(day.marks[c], day.details?.[c] ?? {})));
       if (changed && !(await save({
         ...current,
-        days: { ...current.days, [date]: { marks, sentAt: null, lastSentAt: day?.lastSentAt ?? null } },
+        days: { ...current.days, [date]: { marks, ...(Object.keys(details).length ? { details } : {}), sentAt: null, lastSentAt: day?.lastSentAt ?? null } },
       }))) return;
       note = "Day saved.";
       showMonth();
@@ -290,40 +392,31 @@ function showDay(date: string) {
   };
 }
 
-function showSend(back = showMonth) {
-  const snapshot = current;
-  if (!snapshot) return home();
-  const sendable = Object.keys(snapshot.days).filter(date => snapshot.days[date].sentAt === null).sort();
-  if (!sendable.length) return back();
-  const months = [...new Set(sendable.map(date => date.slice(0, 7)))];
-  show(`<h1>Send to teacher</h1><p>Choose which saved days to put in one attendance file.</p>
-    <label>Days to send<select id="send-month"><option value="">All unsent days</option>
-    ${months.map(m => `<option value="${m}">${monthName(m)}</option>`).join("")}</select></label>
-    ${errorSlot}<div class="stack"><button class="primary" id="share">Send to teacher</button>
-    <a class="download-link" href="#download" id="download">Download file</a>
-    <button id="cancel">Cancel</button></div>`);
-  const shareButton = app.querySelector<HTMLButtonElement>("#share")!;
-  const downloadLink = app.querySelector<HTMLAnchorElement>("#download")!;
-  const monthSelect = app.querySelector<HTMLSelectElement>("#send-month")!;
+type Prepared = { month: string; date: string; attachment: File; days: string[] };
+const cannotShare = "This browser can’t send files directly. Use Download file to save a copy you can send.";
+
+function attendanceAttachment(snapshot: PhoneClass, month: string, date: string): Prepared {
   const label = snapshot.setup.label.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "").slice(0, 65).replace(/-+$/, "").toLowerCase() || "class";
-  const cannotShare = "This browser can’t send files directly. Use Download file to save a copy you can send.";
+  const file = makeAttendanceFile(snapshot, month);
+  const text = attendanceText(encryptFile(snapshot.setup, file));
+  const attachment = new File([text], `attendance-${label}-${date}.txt`, { type: "text/plain" });
+  return { month, date, attachment, days: file.days.map(day => day.date) };
+}
+
+// The share and download buttons of a screen that sends one attendance file.
+function wireSend(snapshot: PhoneClass, prepare: () => Prepared | undefined, back: () => void) {
+  const shareButton = app.querySelector<HTMLButtonElement>("#share")!;
+  const downloadLink = app.querySelector<HTMLAnchorElement>("#download")!;
   if (!navigator.share || !navigator.canShare) message(cannotShare);
 
-  let prepared: { month: string; date: string; attachment: File; days: string[] } | undefined;
   async function send(useShare: boolean) {
     if (shareButton.disabled) return;
     shareButton.disabled = true;
     message("");
     try {
-      const month = monthSelect.value;
-      const date = today();
-      if (prepared?.month !== month || prepared.date !== date) {
-        const file = makeAttendanceFile(snapshot!, month);
-        const text = attendanceText(encryptFile(snapshot!.setup, file));
-        const attachment = new File([text], `attendance-${label}-${date}.txt`, { type: "text/plain" });
-        prepared = { month, date, attachment, days: file.days.map(day => day.date) };
-      }
+      const prepared = prepare();
+      if (!prepared) return;
       const { attachment, days } = prepared;
       if (useShare) {
         const data = { files: [attachment] };
@@ -340,7 +433,7 @@ function showSend(back = showMonth) {
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
       }
-      if (app.contains(downloadLink)) confirmReceipt(snapshot!, days, back);
+      if (app.contains(downloadLink)) confirmReceipt(snapshot, days, back);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
       message(error instanceof Error && error.message.startsWith("Too many") ? error.message
@@ -354,11 +447,67 @@ function showSend(back = showMonth) {
     event.preventDefault();
     void send(false);
   };
+}
+
+function showSend(back = showMonth, chosen = "") {
+  const snapshot = current;
+  if (!snapshot) return home();
+  const sendable = Object.keys(snapshot.days).filter(date => snapshot.days[date].sentAt === null).sort();
+  if (!sendable.length) return back();
+  const months = [...new Set(sendable.map(date => date.slice(0, 7)))];
+  show(`<h1>Send to teacher</h1><p>Choose which saved days to put in one attendance file.</p>
+    <label>Days to send<select id="send-month"><option value="">All unsent days</option>
+    ${months.map(m => `<option value="${m}" ${m === chosen ? "selected" : ""}>${monthName(m)}</option>`).join("")}</select></label>
+    ${errorSlot}<div class="stack"><button class="primary" id="share">Send to teacher</button>
+    <a class="download-link" href="#download" id="download">Download file</a>
+    <button id="cancel">Cancel</button></div>`);
+  const monthSelect = app.querySelector<HTMLSelectElement>("#send-month")!;
+
+  let prepared: Prepared | undefined;
+  wireSend(snapshot, () => {
+    const month = monthSelect.value;
+    // When details would be left behind, the secretary is told exactly which before anything is sent.
+    const losses = basicLosses(snapshot, month);
+    if (losses.late.length || losses.left.length || losses.absent.length) {
+      showBasicWarning(snapshot, month, losses, back);
+      return undefined;
+    }
+    const date = today();
+    if (prepared?.month !== month || prepared.date !== date) prepared = attendanceAttachment(snapshot, month, date);
+    return prepared;
+  }, back);
   click("cancel", back);
+}
+
+function showBasicWarning(snapshot: PhoneClass, month: string, losses: BasicLosses, back: () => void) {
+  const names = new Map(snapshot.setup.learners.map(learner => [learner.c, learner.n]));
+  const section = (title: string, text: string, lost: BasicLosses["late"]) => lost.length ? `<li><strong>${title}</strong><br>
+    <span class="quiet">${text}</span>
+    <details><summary>${lost.length} ${lost.length === 1 ? "mark" : "marks"}</summary><ul>${lost.map(({ code, date }) =>
+      `<li>${escape(names.get(code) ?? "")} · ${escape(dayName(date))}</li>`).join("")}</ul></details></li>` : "";
+  show(`<h1>Your teacher’s Ednovera uses the older file.</h1>
+    <p>The attendance marks can still be sent, but some details won’t go with them.</p>
+    <h2>What will be sent</h2><ul class="panel lost-details">
+    ${section("Late arrival → Late", "Arrival time won’t be sent.", losses.late)}
+    ${section("Left class → Tardy (shows as late)", "The time and the difference between arriving late and leaving early won’t be sent.", losses.left)}
+    ${section("Absent → Absent", "Reason and letter checkbox won’t be sent.", losses.absent)}
+    </ul>
+    <p>You can go back and ask your teacher for a new class QR instead. Your marks stay on this phone until you finish sending.</p>
+    ${errorSlot}<div class="stack"><button class="primary" id="share">Send basic attendance</button>
+    <a class="download-link" href="#download" id="download">Download basic file</a>
+    <button id="cancel">Go back</button></div>`);
+  let prepared: Prepared | undefined;
+  wireSend(snapshot, () => {
+    const date = today();
+    if (prepared?.date !== date) prepared = attendanceAttachment(snapshot, month, date);
+    return prepared;
+  }, back);
+  click("cancel", () => showSend(back, month));
 }
 
 function confirmReceipt(snapshot: PhoneClass, dates: string[], back: () => void) {
   show(`<h1>Did the teacher receive it?</h1><p>Check with your teacher before marking ${dates.length === 1 ? "this day" : "these days"} as sent.</p>
+    <p class="quiet">Once you tap Yes, times, reasons and letter ticks for ${dates.length === 1 ? "this day" : "these days"} are removed from this phone.</p>
     ${errorSlot}<div class="stack"><button class="primary" id="yes">Yes</button>
     <button id="no">Not yet</button></div>`);
   click("no", back);
@@ -367,10 +516,7 @@ function confirmReceipt(snapshot: PhoneClass, dates: string[], back: () => void)
     if (yes.disabled || current !== snapshot) return;
     yes.disabled = true;
     try {
-      const days = { ...snapshot.days };
-      const sentAt = new Date().toISOString();
-      const lastSentAt = today();
-      for (const date of dates) days[date] = { ...days[date], sentAt, lastSentAt };
+      const days = sentDays(snapshot.days, dates, new Date().toISOString(), today());
       if (await save({ ...snapshot, days })) {
         note = `${dates.length} ${dates.length === 1 ? "day" : "days"} marked as sent.`;
         back();
@@ -711,7 +857,7 @@ function showHelp(back = home) {
   show(`<button id="back">Back</button><h1>How it works</h1>
     <h2>Attendance</h2><ol>
     <li>Tap <strong>Attendance → Scan class code</strong> and scan the teacher’s class code.</li>
-    <li>Open a day, mark absences and late arrivals, then tap <strong>Save day</strong>.</li>
+    <li>Open a day, tap a name to mark them absent, late or left class, then tap <strong>Save day</strong>.</li>
     <li>Tap <strong>Choose days to send</strong> and send them to your teacher.</li>
     </ol><h2>Test scores</h2><ol>
     <li>Tap <strong>Test scores</strong>. Scan the class code first if asked, then tap <strong>Scan test code</strong>.</li>

@@ -69,7 +69,7 @@ input, select { width: 100%; }
 .unsent, .late { color: #784b11; }
 .sent, .present { color: var(--teal); }
 .absent { color: var(--alert); }
-.totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: .65rem 0; }
+.totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: .65rem 0; font-size: .9rem; }
 .totals span { background: #fff; border: 1px solid var(--line); border-radius: 9px; text-align: center; padding: .5rem .1rem; }
 .totals strong { display: block; font-size: 1.15rem; }
 .sticky { position: sticky; bottom: 0; background: #f4f5f0; padding: .55rem 0 max(.55rem, env(safe-area-inset-bottom)); }
@@ -256,3 +256,15 @@ details > ul { margin: .3rem 0; padding-left: 1.3rem; }
 .qr-scan[data-complete="true"] .scan-guide,
 .qr-scan[data-complete="true"] .scan-secondary { display: none; }
 .qr-scan[data-complete="true"] .scan-progress { text-align: center; }
+
+/* Attendance: one learner's mark and its optional details */
+.row .status { white-space: normal; text-align: right; }
+.mark-editor { background: #fff; border: 2px solid var(--teal); border-radius: 12px; padding: .75rem; margin: 5px 0 .5rem; }
+.mark-editor > label { margin-top: .75rem; }
+.mark-choices { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
+.mark-editor [aria-pressed="true"] { background: #e1efe7; border-color: var(--teal); border-width: 2px; }
+.time-field { display: grid; grid-template-columns: 1fr auto; gap: .45rem; margin-top: .35rem; }
+.time-field input { min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.lost-details { list-style: none; display: grid; gap: .75rem; }
+.lost-details > li { line-height: 1.45; }

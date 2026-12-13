@@ -110,7 +110,7 @@ async function expectHome(page: Page, classLabel?: string) {
   await expect(page.locator(".scan-illustration")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "How it works" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Class options" })).toHaveCount(classLabel ? 1 : 0);
-  await expect(page.locator(".phone-version")).toHaveText("Version 1.3.1");
+  await expect(page.locator(".phone-version")).toHaveText("Version 1.4.0");
   if (classLabel) await expect(page.locator(".home-class")).toHaveText("Class: " + classLabel);
   else await expect(page.locator(".home-class")).toHaveCount(0);
 }

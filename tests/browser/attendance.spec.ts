@@ -34,7 +34,9 @@ function decodedDays(text: string, setup: Setup) {
 }
 
 test("marks, sends and manages attendance offline", async ({ page, context }) => {
+  // A class code from a desktop that reads only the basic file: this whole flow stays byte-compatible version 1.
   const setup: Setup = JSON.parse(vectors.setup.json);
+  delete setup.attendanceFileMax;
   const days = 270;
   const bitmap = Buffer.alloc(Math.ceil(days / 8));
   for (let i = 0; i < days; i++) if (i % 7 < 5) bitmap[i >> 3] |= 1 << (i % 8);
@@ -118,6 +120,7 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
   await open("2026-06-01");
   await expect(page.getByText("LACSON, Faith U.")).toHaveCount(0);
   await page.getByRole("button", { name: /ALCANTARA/ }).click();
+  await page.getByRole("button", { name: "Absent", exact: true }).click();
   await shot("02-mark-day");
   await save();
   await open("2026-06-02");
@@ -126,7 +129,10 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
   await expect(page.getByText("ILAGAN, Carla")).toHaveCount(0);
   const tardy = page.getByRole("button", { name: /LACSON/ });
   await tardy.click();
-  await tardy.click();
+  await page.getByRole("button", { name: "Late", exact: true }).click();
+  // An earlier day: no time is filled in.
+  await expect(page.getByLabel("Arrival time")).toHaveValue("");
+  await page.getByRole("button", { name: "Save mark" }).click();
   await expect(tardy).toContainText("Late");
   await save();
   await expect(page.getByText("3 days not yet sent")).toBeVisible();
@@ -175,6 +181,7 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
   await page.getByLabel("Teacher PIN").fill("1264");
   await page.getByRole("button", { name: "Continue" }).click();
   await tardy.click();
+  await page.getByRole("button", { name: "Present", exact: true }).click();
   await save();
   await expect(page.getByText("1 day not yet sent")).toBeVisible();
   const scan = async (next: Setup) => {

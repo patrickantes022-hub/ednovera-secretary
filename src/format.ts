@@ -10,9 +10,22 @@ export type Learner = { c: string; n: string; s: "M" | "F" | ""; p: [string, str
 export type Setup = {
   v: 1; linkId: string; key: string; label: string; year: string; rosterVersion: number;
   learners: Learner[]; calendar: { start: string; days: number; bitmap: string };
+  /** FORMAT.md section 11: present only when the teacher's Ednovera reads attendance file version 2. */
+  attendanceFileMax?: 2;
 };
-export type FileDay = { date: string; absent: string[]; tardy: string[] };
-export type AttendanceFile = { format: 1; rosterVersion: number; createdAt: string; days: FileDay[] };
+export type TardyKind = "LATE_ARRIVAL" | "CUTTING_CLASS";
+export const absenceReasons = [
+  ["SICK", "Sick"], ["FAMILY", "Family matter"], ["SCHOOL_ACTIVITY", "School activity"],
+  ["WEATHER_TRANSPORT", "Weather or transport"], ["OTHER", "Other"],
+] as const;
+export type AbsenceReason = typeof absenceReasons[number][0];
+export type FileDay = {
+  date: string; absent: string[]; tardy: string[];
+  /** Version 2 only. */
+  tardyDetails?: { c: string; kind: TardyKind; minute?: number }[];
+  absenceSuggestions?: { c: string; reason?: AbsenceReason; letterBrought?: true }[];
+};
+export type AttendanceFile = { format: 1 | 2; rosterVersion: number; createdAt: string; days: FileDay[] };
 // Form 14 test scores (FORMAT.md section 9).
 export type TestSubject = { i: number; c: string; n: string; items: string | null; locked: boolean };
 export type ScoresRequest = {
@@ -39,6 +52,8 @@ const invalidQr = "This class-list QR could not be read. Ask your teacher to ope
 
 const codePattern = /^[A-Z2-7]{4,8}$/;
 const magic = utf8ToBytes("EDNATT1");
+// Only an attendance file with details uses version 2; scores and answers keep version 1.
+const attendanceMagic2 = utf8ToBytes("EDNATT2");
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 export function fromBase64Url(value: string) {
@@ -89,8 +104,9 @@ function parseSetup(json: string): Setup {
     throw new Error(invalidQr);
   }
 
-  // Reconstruct only the fields the phone is allowed to hold.
-  return { v: 1, linkId, key, label, year, rosterVersion, learners, calendar: { start, days, bitmap } };
+  // Reconstruct only the fields the phone is allowed to hold. Anything but exactly 2 means the basic file.
+  return { v: 1, linkId, key, label, year, rosterVersion, learners, calendar: { start, days, bitmap },
+    ...(setup.attendanceFileMax === 2 ? { attendanceFileMax: 2 as const } : {}) };
 }
 
 
@@ -269,13 +285,16 @@ export function fileKey(linkKey: Uint8Array) {
   return hkdf(sha256, linkKey, undefined, utf8ToBytes("ednovera-secretary-file-v1"), 32);
 }
 
-function header(linkId: string) {
+function header(linkId: string, version: Uint8Array = magic) {
   if (!/^[a-f0-9]{16}$/.test(linkId)) throw new Error("This class link is invalid.");
-  return concatBytes(magic, hexToBytes(linkId));
+  return concatBytes(version, hexToBytes(linkId));
 }
 
+const isVersion2 = (bytes: Uint8Array) => attendanceMagic2.every((value, i) => bytes[i] === value);
+
 export function encryptFile(link: Pick<Setup, "linkId" | "key">, file: AttendanceFile | ScoresFile, nonce = crypto.getRandomValues(new Uint8Array(24))) {
-  return encryptEnvelope(header(link.linkId), fileKey(fromBase64Url(link.key)), JSON.stringify(file), nonce);
+  // The magic is part of the authenticated data, so a file cannot be relabelled from one version to the other.
+  return encryptEnvelope(header(link.linkId, file.format === 2 ? attendanceMagic2 : magic), fileKey(fromBase64Url(link.key)), JSON.stringify(file), nonce);
 }
 
 function encryptEnvelope(aad: Uint8Array, key: Uint8Array, text: string, nonce: Uint8Array) {
@@ -294,7 +313,7 @@ function envelopeText(first: string, bytes: Uint8Array) {
 }
 
 export function attendanceText(bytes: Uint8Array) {
-  return envelopeText("EDNOVERA SECRETARY ATTENDANCE v1 - open this file in Ednovera (Attendance > Import secretary's attendance)", bytes);
+  return envelopeText(`EDNOVERA SECRETARY ATTENDANCE v${isVersion2(bytes) ? 2 : 1} - open this file in Ednovera (Attendance > Import secretary's attendance)`, bytes);
 }
 
 export function scoresText(bytes: Uint8Array) {
@@ -302,7 +321,7 @@ export function scoresText(bytes: Uint8Array) {
 }
 
 export function decryptFile(link: Pick<Setup, "linkId" | "key">, bytes: Uint8Array) {
-  const aad = header(link.linkId);
+  const aad = header(link.linkId, isVersion2(bytes) ? attendanceMagic2 : magic);
   return decryptEnvelope(aad, fileKey(fromBase64Url(link.key)), bytes, "Invalid attendance file.");
 }
 

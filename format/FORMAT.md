@@ -17,6 +17,8 @@ The encrypted attendance payload inside the shared text file has **no names**: t
 
 ## 2. Marks
 
+(Section 11 adds optional details to these marks. The statuses are unchanged.)
+
 Exactly Ednovera's attendance vocabulary, and nothing more: **present** (the default), **absent**, **tardy**.
 Excused / unexcused is the teacher's choice inside Ednovera; the phone cannot send it. Tardy counts as present
 in Ednovera's summaries. A learner not listed on a day the phone sent is **present**. A day the secretary never saved
@@ -52,9 +54,11 @@ Compact JSON (no spaces), UTF-8, keys in this order:
 {"v":1,"linkId":"0123456789abcdef","key":"<base64url 32 bytes>","label":"Grade 8 - Fictional Maple","year":"2026-2027",
  "rosterVersion":3,
  "learners":[{"c":"VEDR","n":"ALCANTARA, Mario D.","s":"M","p":[["2026-06-01",null]]}],
- "calendar":{"start":"2026-06-01","days":61,"bitmap":"<base64url>"}}
+ "calendar":{"start":"2026-06-01","days":61,"bitmap":"<base64url>"},
+ "attendanceFileMax":2}
 ```
 
+- `attendanceFileMax`: optional, the last key. See section 11.
 - `v`: format version, `1`. A phone MUST refuse a payload with a `v` it does not know ("update the app").
 - `label`: `Grade <n> - <section name>`. `year`: school year `YYYY-YYYY`.
 - `learners`: in Ednovera's SF2 order (boys, then girls, each by name). `c` = code (§4). `n` = `LAST, First M.` (last name upper-case, middle **initial** with a dot; a name extension such as `Jr.` follows after a space; `(no name)` if Ednovera has none). `s` = `"M"`, `"F"` or `""` (sex not recorded).
@@ -286,3 +290,47 @@ The same `.ednatt` envelope as section 6.1 (magic `EDNATT1`, 8-byte id, 24-byte 
 ### 10.5 Vectors
 
 `TEST_VECTORS.json` > `answerSheets` holds the fictional set key, `sections[]` (class id, HMAC input and section code), `sheetQr[]` (set id, code and exact text), `session` (exact JSON and its parts), `session70` (70 learners, with legacy parts), `sessionMultiPart` (160 learners) and `returnedFile.personal` / `returnedFile.master` (each: `fileKeyHex`, `idFieldHex`, `nonceHex`, `aadHex`, the exact `plaintext`, `fileHex`, `fileBase64` and `fileText`). **Test the returned file**: build it from the same plaintext, set key, set number and nonce and get byte-identical `fileHex`; decrypt the vector and get the plaintext back; flip any byte and decryption must fail. **Test**: join the session parts, check the SHA-256 prefix, inflate, and compare the JSON text; do not compare compressed bytes. Regenerate with `cargo test --lib -- --ignored write_secretary_test_vectors`.
+
+## 11. Attendance details (Ednovera 2.1.5, Secretary 1.4.0)
+
+### 11.1 The capability
+
+The setup JSON (section 5.1) may end with `"attendanceFileMax": 2`: this Ednovera reads attendance file version 2.
+
+- The phone sends version 2 **only** when the stored setup of the class has exactly `2`. A missing, different or non-numeric value means version 1 (section 6, byte for byte as before).
+- The value always comes from the last accepted setup of the same link. A newer setup without it removes it, also when the class list did not change. An older setup (lower `rosterVersion`) is refused as before and changes nothing.
+- It is an extra key in a `v: 1` payload. Secretary 1.3.1 and earlier builds rebuild the setup from the keys they know and ignore it, so no separate QR is needed.
+
+### 11.2 Version 2 envelope
+
+The layout of section 6.1 with the magic `EDNATT2` (same file key, same 24-byte nonce, associated data = bytes 0..15, so a file cannot be relabelled from one version to the other). The text envelope's first line is
+`EDNOVERA SECRETARY ATTENDANCE v2 - open this file in Ednovera (Attendance > Import secretary's attendance)`.
+Test scores and answer files are unchanged and stay version 1.
+
+### 11.3 Version 2 plaintext
+
+```json
+{"format":2,"rosterVersion":3,"createdAt":"2026-11-16T08:30:00Z","days":[
+ {"date":"2026-10-01","absent":["MZIQ"],"tardy":["XS5U"],
+  "tardyDetails":[{"c":"XS5U","kind":"LATE_ARRIVAL","minute":465}],
+  "absenceSuggestions":[{"c":"MZIQ","reason":"SICK","letterBrought":true}]}]}
+```
+
+- `days`, `absent` and `tardy` follow section 6.2. A learner who left class (cutting) is in `tardy`, never missing from both lists.
+- `tardyDetails` (optional): `c` must be in that day's `tardy`, at most once. `kind` is `LATE_ARRIVAL` or `CUTTING_CLASS`. `minute` (optional) is the wall-clock minute after midnight, 0 to 1439 (arrival time, or time left): not a time zone or an instant.
+- `absenceSuggestions` (optional): `c` must be in that day's `absent`, at most once. `reason` (optional) is `SICK`, `FAMILY`, `SCHOOL_ACTIVITY`, `WEATHER_TRANSPORT` or `OTHER`. `letterBrought` (optional) is a boolean.
+- There is no free text, no excused / unexcused decision, no receipt and no name. Any other key, an unknown value or a `format` other than 2 refuses the whole file.
+
+### 11.4 What Ednovera does with it
+
+The preview shows the kinds, times and suggestions. A tardy's kind and time are saved with the mark when the day is saved. **An absence suggestion saves nothing**: only the adviser's own review (decision, reason, letter received, private note) is written. A version 1 file never removes a saved detail unless it replaces the mark itself.
+
+### 11.5 Sending to an older Ednovera
+
+Before a version 1 file that would leave details behind (an arrival time, anything about leaving class, an absence reason or letter tick), the phone lists them and offers **Send basic attendance** or **Go back**. Arriving late and leaving class are both sent as tardy.
+
+### 11.6 What the phone keeps
+
+Times, reasons and letter ticks stay only until the teacher's receipt is confirmed ("Yes"), then they are removed. The marks, and whether a tardy was an arrival or leaving class, stay as before. A cancelled or failed send removes nothing. A file already saved or shared is outside the app and cannot be removed by it. The phone's browser storage is not encrypted by the PIN.
+
+Vectors: `attendanceFileV2` in `TEST_VECTORS.json` (`nonceHex`, `aadHex`, `plaintext`, `fileHex`, `fileBase64`, `fileText`).

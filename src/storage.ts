@@ -1,12 +1,14 @@
 import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { rosterOn, type Setup, type AttendanceFile, type AnswerSession, type AnswerSheet, type SheetIdentity } from "./format";
+import { rosterOn, type Setup, type AttendanceFile, type AbsenceReason, type AnswerSession, type AnswerSheet, type FileDay, type SheetIdentity, type TardyKind } from "./format";
 import type { PhoneTest } from "./scores";
 import type { ReviewItem } from "./answerReview";
 
 export type Mark = "absent" | "tardy";
-export type Day = { marks: Record<string, Mark>; sentAt: string | null; lastSentAt: string | null };
+/** The optional part of a mark: a tardy's kind and wall-clock minute, or what the secretary noticed about an absence. */
+export type MarkDetail = { kind?: TardyKind; minute?: number; reason?: AbsenceReason; letterBrought?: true };
+export type Day = { marks: Record<string, Mark>; details?: Record<string, MarkDetail>; sentAt: string | null; lastSentAt: string | null };
 export type Pin = { salt: string; hash: string };
 export type PhoneClass = {
   setup: Setup; pin: Pin; days: Record<string, Day>; revision: string;
@@ -37,8 +39,9 @@ export const dbName = "ednovera-secretary:" + import.meta.env.BASE_URL;
 /**
  * The format of the saved records. Raise it with every change that older code must not write over.
  * 2 (Secretary 1.3.1): every saved scan has an id.
+ * 3 (Secretary 1.4.0): a day may hold mark details, which 1.3.1 would drop when it saved the day.
  */
-export const dataFormat = 2;
+export const dataFormat = 3;
 const formatKey = "data-format";
 const ownerKey = "tab-owner";
 const tabId = crypto.randomUUID();
@@ -215,11 +218,16 @@ export function refreshRoster(current: PhoneClass, setup: Setup): PhoneClass {
   for (const [date, day] of Object.entries(current.days)) {
     const eligible = new Set(rosterOn(setup.learners, date).map(learner => learner.c));
     const marks: Day["marks"] = {};
+    const details: NonNullable<Day["details"]> = {};
     for (const [code, mark] of Object.entries(day.marks)) {
       const replacement = replacements.get(code);
-      if (replacement && eligible.has(replacement)) marks[replacement] = mark;
+      if (replacement && eligible.has(replacement)) {
+        marks[replacement] = mark;
+        const detail = day.details?.[code];
+        if (detail) details[replacement] = detail;
+      }
     }
-    days[date] = { ...day, marks };
+    days[date] = { ...day, marks, ...(day.details ? { details } : {}) };
   }
   // Entered test scores follow their learner to the new (longer) code in the same way.
   let tests = current.tests;
@@ -239,20 +247,78 @@ export function refreshRoster(current: PhoneClass, setup: Setup): PhoneClass {
   return { ...current, setup, days, ...(tests ? { tests } : {}) };
 }
 
+// A little under the desktop's 2 MB limit once the file is encrypted and written as text.
+const fileTextLimit = 1_400_000;
+
+/** The days that a send for `month` ("" = all) would put in the file. */
+function unsentDates(current: PhoneClass, month: string) {
+  return Object.keys(current.days).sort()
+    .filter(date => current.days[date].sentAt === null && (!month || date.startsWith(month)));
+}
+
 export function makeAttendanceFile(current: PhoneClass, month: string): AttendanceFile {
+  // Details travel only when the scanned class code says the teacher's Ednovera reads them.
+  const detailed = current.setup.attendanceFileMax === 2;
   const days: AttendanceFile["days"] = [];
-  for (const date of Object.keys(current.days).sort()) {
-    const { sentAt, marks } = current.days[date];
-    if (sentAt !== null || (month && !date.startsWith(month))) continue;
-    const absent: string[] = [];
-    const tardy: string[] = [];
+  for (const date of unsentDates(current, month)) {
+    const { marks, details } = current.days[date];
+    const day: FileDay = { date, absent: [], tardy: [] };
+    const tardyDetails: NonNullable<FileDay["tardyDetails"]> = [];
+    const absenceSuggestions: NonNullable<FileDay["absenceSuggestions"]> = [];
     for (const { c } of rosterOn(current.setup.learners, date)) {
-      if (marks[c] === "absent") absent.push(c);
-      if (marks[c] === "tardy") tardy.push(c);
+      const { kind, minute, reason, letterBrought } = details?.[c] ?? {};
+      if (marks[c] === "absent") {
+        day.absent.push(c);
+        if (reason || letterBrought) absenceSuggestions.push({ c, ...(reason ? { reason } : {}), ...(letterBrought ? { letterBrought } : {}) });
+      }
+      // A learner who left class is always in the tardy list, in both versions, so they can never read as present.
+      if (marks[c] === "tardy") {
+        day.tardy.push(c);
+        if (kind) tardyDetails.push({ c, kind, ...(minute === undefined ? {} : { minute }) });
+      }
     }
-    if (absent.length + tardy.length > 200) throw new Error("Too many marks for one day. Ask your teacher to review that day’s attendance in Ednovera.");
-    days.push({ date, absent, tardy });
+    if (day.absent.length + day.tardy.length > 200) throw new Error("Too many marks for one day. Ask your teacher to review that day’s attendance in Ednovera.");
+    if (detailed && tardyDetails.length) day.tardyDetails = tardyDetails;
+    if (detailed && absenceSuggestions.length) day.absenceSuggestions = absenceSuggestions;
+    days.push(day);
   }
   if (days.length > 400) throw new Error("Too many days for one file. Choose a month to send.");
-  return { format: 1, rosterVersion: current.setup.rosterVersion, createdAt: new Date().toISOString(), days };
+  const file: AttendanceFile = { format: detailed ? 2 : 1, rosterVersion: current.setup.rosterVersion, createdAt: new Date().toISOString(), days };
+  if (JSON.stringify(file).length > fileTextLimit) throw new Error("Too many days for one file. Choose a month to send.");
+  return file;
+}
+
+export type LostDetail = { date: string; code: string };
+export type BasicLosses = { late: LostDetail[]; left: LostDetail[]; absent: LostDetail[] };
+
+/** What a basic (version 1) file would leave out for `month`. All empty when the file carries details. */
+export function basicLosses(current: PhoneClass, month: string): BasicLosses {
+  const losses: BasicLosses = { late: [], left: [], absent: [] };
+  if (current.setup.attendanceFileMax === 2) return losses;
+  for (const date of unsentDates(current, month)) {
+    const { marks, details } = current.days[date];
+    for (const { c } of rosterOn(current.setup.learners, date)) {
+      const detail = details?.[c];
+      if (!detail) continue;
+      const lost = { date, code: c };
+      if (marks[c] === "tardy" && detail.kind === "CUTTING_CLASS") losses.left.push(lost);
+      else if (marks[c] === "tardy" && detail.minute !== undefined) losses.late.push(lost);
+      else if (marks[c] === "absent" && (detail.reason || detail.letterBrought)) losses.absent.push(lost);
+    }
+  }
+  return losses;
+}
+
+/**
+ * The days as kept after the teacher confirms receipt: times, reasons and letter ticks are removed. Whether a
+ * learner arrived late or left class stays with the mark itself, as the marks do.
+ */
+export function sentDays(days: PhoneClass["days"], dates: readonly string[], sentAt: string, lastSentAt: string): PhoneClass["days"] {
+  const next = { ...days };
+  for (const date of dates) {
+    const { details, ...day } = next[date];
+    const kinds = Object.entries(details ?? {}).flatMap(([code, { kind }]) => (kind ? [[code, { kind }] as const] : []));
+    next[date] = { ...day, ...(kinds.length ? { details: Object.fromEntries(kinds) } : {}), sentAt, lastSentAt };
+  }
+  return next;
 }
