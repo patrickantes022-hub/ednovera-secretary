@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132c3b">
+  <link rel="manifest" href="%BASE_URL%manifest.webmanifest">
+  <link rel="icon" href="%BASE_URL%icon-192.png">
+  <link rel="stylesheet" href="/src/style.css">
+  <title>Ednovera</title>
+</head>
+<body>
+  <header class="masthead">
+    <span class="brand-mark" aria-hidden="true">✓</span><span class="brand-name">Ednovera</span>
+    <div class="phone-update" id="phone-update" hidden>
+      <p role="status"><strong>New version ready.</strong><span id="phone-update-hint"></span></p>
+      <button id="phone-update-button" type="button" class="primary" aria-describedby="phone-update-hint">Update now</button>
+    </div>
+  </header>
+  <main id="app" aria-busy="true"><p role="status">Opening Ednovera…</p></main>
+  <footer class="phone-version">Version %PHONE_VERSION%</footer>
+  <noscript>This app needs JavaScript to work.</noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

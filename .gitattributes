@@ -1,0 +1,3 @@
+# Preserve the approved pilot assets byte-for-byte.
+public/60-item-four-up.pdf binary
+src/fourUpVendor/*.js -text -whitespace

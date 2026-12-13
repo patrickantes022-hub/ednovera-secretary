@@ -1,0 +1,29 @@
+{
+  "name": "ednovera-secretary",
+  "version": "1.3.3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run tests/unit",
+    "check:compact-sheets": "node scripts/check-compact-sheets.mjs",
+    "e2e:answer-sheets": "node scripts/e2e-answer-sheets.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.0.1",
+    "@noble/hashes": "2.0.1",
+    "fflate": "0.8.3",
+    "jsqr": "1.4.0",
+    "zxing-wasm": "3.1.8"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "qrcode": "1.5.4",
+    "typescript": "6.0.3",
+    "vite": "8.3.3",
+    "vitest": "4.1.12"
+  }
+}

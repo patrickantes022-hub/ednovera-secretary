@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Answer-sheet reader test</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #f7f9f8; color: #1c2925; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 70rem; margin: 2rem auto; padding: 0 1rem; }
+      h1 { margin: 0 0 0.8rem; line-height: 1.15; }
+      label { display: block; margin-bottom: 0.35rem; font-weight: 600; }
+      #details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
+      #photo { width: 100%; height: auto; max-height: 70vh; object-fit: contain; background: #e2e9e5; border-radius: 0.4rem; }
+      #items { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.3rem, 1fr)); gap: 0.35rem; list-style: none; padding: 0; margin-top: 0.5rem; }
+      #items li { border: 1px solid #c4d0ca; background: #fff; padding: 0.3rem 0.45rem; border-radius: 0.25rem; }
+      #items li[data-confidence="check"] { background: #fff0cf; border-color: #ad7829; }
+      #result p, #result h2 { margin: 0 0 0.5rem; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Answer-sheet reader test</h1>
+      <label for="file">Choose a photo of one sheet</label>
+      <input id="file" type="file" accept="image/*">
+      <p id="status" role="status" aria-live="polite">The photo is read on this device.</p>
+      <div id="details">
+        <canvas id="photo" role="img" aria-label="Photo selected for reading" hidden></canvas>
+        <section id="result" aria-label="Reading" hidden>
+          <p id="identity"></p>
+          <h2>Answers</h2>
+          <ol id="items"></ol>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="/src/omr/dev.ts"></script>
+  </body>
+</html>
