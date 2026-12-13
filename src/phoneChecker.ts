@@ -887,7 +887,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
     const list = app.querySelector<HTMLElement>("#learners")!;
     const roster = test.session.learners.filter(learner => !draft.section || learner.s === draft.section);
     const names = new Map(test.session.sections.map(({ i, l }) => [i, l]));
-    function choose(identity: SheetIdentity) {
+    function choose(identity: SheetIdentity, retryLabel: string) {
       async function use() {
         const a = reviewedAnswers(draft.items);
         if (a === undefined) return review({ ...draft, identity }, identity, finish, discard);
@@ -903,7 +903,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
         });
       }
       replacing = undefined;
-      void guarded(use);
+      void guarded(use, retryLabel);
     }
     function filter() {
       const query = search.value.trim().toLocaleLowerCase();
@@ -915,7 +915,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
         const button = document.createElement("button");
         button.className = "row";
         button.innerHTML = `<span><strong>${escape(learner.n)}</strong><br><small>${learner.k} · ${escape(label)}</small></span>`;
-        button.onclick = () => choose(learnerIdentity(test.session, learner));
+        button.onclick = () => choose(learnerIdentity(test.session, learner), learner.n);
         row.append(button);
         list.append(row);
       }
@@ -924,15 +924,15 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
     search.oninput = filter;
     filter();
     showUndoLabel();
-    click("discard", () => void guarded(discard));
+    click("discard", () => void guarded(discard, app.querySelector("#discard")!.textContent || "Discard this scan"));
     click("back", () => back(test));
-    if (draft.unmatched) click("unmatched", () => choose(draft.unmatched!));
+    if (draft.unmatched) click("unmatched", () => choose(draft.unmatched!, "Send unmatched"));
 
-    async function guarded(action: () => Promise<void>) {
+    async function guarded(action: () => Promise<void>, retryLabel: string) {
       if (app.getAttribute("aria-busy") === "true") return;
       app.setAttribute("aria-busy", "true");
       try { await action(); }
-      catch (error) { message(saveProblem("The phone could not save this change", error, "tap the button again")); }
+      catch (error) { message(saveProblem("The phone could not save this change", error, `tap "${retryLabel}" again`)); }
       finally { app.removeAttribute("aria-busy"); }
     }
 
@@ -968,10 +968,10 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
       };
       click("next", () => {
         const a = reviewedAnswers(reviewItems);
-        if (a !== undefined) void guarded(() => commit(identity, a));
+        if (a !== undefined) void guarded(() => commit(identity, a), next.textContent || "Save checked sheet");
       });
       click("later", () => back(test));
-      click("discard", () => void guarded(remove));
+      click("discard", () => void guarded(remove, app.querySelector("#discard")!.textContent || "Discard this scan"));
     }
   }
 
