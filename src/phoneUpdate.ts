@@ -28,13 +28,22 @@ export function watchForPhoneUpdate(registration: ServiceWorkerRegistration) {
   let applying: ServiceWorker | undefined;
   let automatic = false;
   let reloading = false;
-  let checking: Promise<void> | undefined;
+  let checking: Promise<boolean> | undefined;
+  let manualChecking = false;
+  let manualRequested = false;
+  let manualResult = "";
   let nextCheck: number;
 
   const canReload = () => app.dataset.updateSafe === "true";
 
+  const updateReady = () => Boolean(controller && registration.waiting) || activatedElsewhere;
+
   function render() {
-    banner.hidden = !(controller && registration.waiting) && !activatedElsewhere && !applying;
+    banner.hidden = !updateReady() && !applying;
+    const checkButton = app.querySelector<HTMLButtonElement>("#phone-check-update");
+    const result = app.querySelector("#phone-check-result");
+    if (checkButton) checkButton.disabled = manualChecking || Boolean(applying);
+    if (result) result.textContent = manualChecking ? "Checking." : updateReady() ? "" : manualResult;
     button.disabled = !canReload() || Boolean(applying);
     hint.textContent = applying ? "Updating…" : canReload() ? "" : "An Ednovera task is open. Finish or go back before tapping Update now.";
   }
@@ -92,12 +101,11 @@ export function watchForPhoneUpdate(registration: ServiceWorkerRegistration) {
     if (!checking) {
       scheduleCheck();
       checking = registration.update()
-        .catch(() => { /* Retry at the next foreground or hourly check. */ })
-        .then(() => {
+        .then(async () => {
           // update() can finish before the new worker has precached its files.
           const worker = registration.installing;
-          if (!worker) return;
-          return new Promise<void>(resolve => {
+          if (!worker) return true;
+          await new Promise<void>(resolve => {
             const finished = () => {
               if (worker.state === "installing" || worker.state === "parsed") return;
               worker.removeEventListener("statechange", finished);
@@ -106,7 +114,9 @@ export function watchForPhoneUpdate(registration: ServiceWorkerRegistration) {
             worker.addEventListener("statechange", finished);
             finished();
           });
+          return worker.state !== "redundant";
         })
+        .catch(() => false)
         .finally(() => {
           checking = undefined;
           render();
@@ -115,12 +125,29 @@ export function watchForPhoneUpdate(registration: ServiceWorkerRegistration) {
     return checking;
   }
 
+  async function checkManually() {
+    if (manualChecking || applying || reloading) return;
+    if (updateReady()) return render();
+    if (!navigator.onLine) {
+      manualResult = "Couldn't check: offline";
+      return render();
+    }
+    manualRequested = true;
+    manualChecking = true;
+    render();
+    const ok = await check();
+    manualChecking = false;
+    manualResult = ok ? "You have the latest version"
+      : navigator.onLine ? "Couldn't check for updates." : "Couldn't check: offline";
+    render();
+  }
+
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible") return;
     const screen = app.firstElementChild;
     const wasSafe = canReload();
     await check();
-    if (wasSafe && app.firstElementChild === screen) applyAutomatically();
+    if (!manualChecking && wasSafe && app.firstElementChild === screen) applyAutomatically();
   });
 
   function scheduleCheck() {
@@ -131,11 +158,12 @@ export function watchForPhoneUpdate(registration: ServiceWorkerRegistration) {
   }
 
   function applyAutomatically() {
-    if (document.visibilityState === "visible") applyUpdate(true);
+    render();
+    if (!manualRequested && document.visibilityState === "visible") applyUpdate(true);
   }
 
   scheduleCheck();
   new MutationObserver(render).observe(app, { attributes: true, attributeFilter: ["data-update-safe"] });
   render();
-  return applyAutomatically;
+  return { applyAutomatically, checkManually };
 }

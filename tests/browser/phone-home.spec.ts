@@ -110,7 +110,7 @@ async function expectHome(page: Page, classLabel?: string) {
   await expect(page.locator(".scan-illustration")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "How it works" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Class options" })).toHaveCount(classLabel ? 1 : 0);
-  await expect(page.locator(".phone-version")).toHaveText("Version 1.4.0");
+  await expect(page.locator(".phone-version")).toHaveText("Ednovera Secretary 1.4.1");
   if (classLabel) await expect(page.locator(".home-class")).toHaveText("Class: " + classLabel);
   else await expect(page.locator(".home-class")).toHaveCount(0);
 }
@@ -181,6 +181,21 @@ test("home and purpose instructions fit a 360 px screen with 48 px targets and A
   await expect(button(page, "Attendance")).toContainText("1 day not sent");
   await expect(page.getByText("Ready to use offline.")).toBeVisible();
   await render(page, "06-home-with-class", true);
+  // Use the existing real registration and saved IndexedDB data, but inject a waiting
+  // worker/controllerchange so this fixture never deploys a second build.
+  await page.evaluate(async () => {
+    const registration = (await navigator.serviceWorker.getRegistration())!;
+    Object.defineProperty(registration, "waiting", { get: () => ({
+      postMessage() { navigator.serviceWorker.dispatchEvent(new Event("controllerchange")); },
+    }) });
+    await registration.update();
+    registration.dispatchEvent(new Event("updatefound"));
+  });
+  await page.getByRole("button", { name: "Check for update" }).click();
+  await expect(page.getByText("Update ready - tap to restart")).toBeVisible();
+  await Promise.all([page.waitForEvent("load"), button(page, "Update now").click()]);
+  await expect(button(page, "Attendance")).toContainText("1 day not sent");
+
 });
 
 for (const version of [1, 2]) {

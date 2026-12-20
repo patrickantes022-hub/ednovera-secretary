@@ -27,6 +27,10 @@ let note = "";
 let checker: ReturnType<typeof createPhoneChecker>;
 let offlineReady = false;
 let applyWaitingPhoneUpdate: (() => void) | undefined;
+let requestPhoneUpdate = () => {
+  const result = app.querySelector("#phone-check-result");
+  if (result) result.textContent = navigator.onLine ? "Couldn't check for updates." : "Couldn't check: offline";
+};
 
 async function save(next?: Omit<PhoneClass, "revision">) {
   const updated = next ? { ...next, revision: crypto.randomUUID() } : undefined;
@@ -70,12 +74,19 @@ function home(): void {
       ${current ? '<a href="#class-options" id="options" class="small-link">Class options</a>' : ""}
       <a href="#licences" id="licences" class="small-link">Licences</a>
     </div>
+    <div class="phone-update-tools">
+      <span class="phone-version">Ednovera Secretary ${import.meta.env.PHONE_VERSION}</span>
+      <button type="button" id="phone-check-update">Check for update</button>
+      <p id="phone-check-result" class="quiet" role="status"></p>
+      <p class="quiet">See your app version and check for updates on Home.</p>
+    </div>
     <p id="offline-status" class="quiet home-offline" role="status">${status}</p>
   </section>`, { updateSafe: true });
   note = "";
   click("attendance", showMonth);
   click("tests", showTests);
   click("answer-checker", () => void checker.open());
+  click("phone-check-update", () => requestPhoneUpdate());
   click("help", event => { event.preventDefault(); showHelp(); });
   click("options", event => { event.preventDefault(); showOptions(); });
   click("licences", event => { event.preventDefault(); showLicences(); });
@@ -945,7 +956,9 @@ async function start() {
     try {
       const openingScreen = app.firstElementChild;
       const registration = await navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js");
-      applyWaitingPhoneUpdate = watchForPhoneUpdate(registration);
+      const updates = watchForPhoneUpdate(registration);
+      applyWaitingPhoneUpdate = updates.applyAutomatically;
+      requestPhoneUpdate = updates.checkManually;
       await navigator.serviceWorker.ready;
       offlineReady = true;
       const status = app.querySelector("#offline-status");

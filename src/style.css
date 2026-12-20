@@ -25,7 +25,11 @@ body { margin: 0; }
 .phone-update p { margin: 0; font-size: .8rem; line-height: 1.2; }
 .phone-update p span { display: block; }
 .phone-update button { flex: none; }
-.phone-version { max-width: 37rem; margin: 1rem auto; padding-inline: 1rem; color: var(--muted); font-size: .75rem; }
+.phone-version { color: var(--muted); font-size: .75rem; }
+.phone-update-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .65rem; margin-top: .75rem; }
+.phone-update-tools button { min-height: 44px; }
+.phone-update-tools p { flex-basis: 100%; margin: 0; font-size: .8rem; }
+#phone-check-result:empty { display: none; }
 .brand-mark {
   display: grid; place-items: center; width: 29px; height: 29px; border-radius: 8px;
   background: #efc97d; color: var(--navy); font-weight: 800;

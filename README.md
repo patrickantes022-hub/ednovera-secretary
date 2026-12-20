@@ -42,6 +42,10 @@ The app saves the class, link key, marks and salted PIN hash in IndexedDB. The s
 
 When the adviser turns on "Secretary can enter test scores" in Ednovera, the secretary can also type the raw scores of a term exam or summative test. **Class options → Scan test QR** (or Scan setup QR) reads the test QR (`EDNSCR1…`), which must belong to the same class link. **Test scores** lists the tests; a test lists its subjects; a subject shows the total items (locked when the teacher set them) and one big numeric field per learner who was on the roster on the test's date. Scores save as they are typed, a score above the items is refused, and an empty field is never 0. **Send scores to teacher** makes one `scores-<title>-<date>.txt` file per test in the same encrypted envelope as attendance. The exact formats are in `format/FORMAT.md` section 9. Removing a test from the phone needs the teacher PIN.
 
+## What's new (1.4.1)
+
+See your app version and check for updates on Home.
+
 ## Attendance details (1.4.0)
 
 On a day, tap a name: Present, Absent, Late or Left class (cutting). Late and Left class take an optional time (an arrival time starts at the phone's clock only for today). Absent takes an optional "Excuse letter brought" tick and a reason chosen from a fixed list. There is no free text. Details go to the teacher only when the class code says their Ednovera reads them; otherwise the phone lists what would be left out before sending the basic file. Confirming receipt removes times, reasons and ticks from the phone. See `format/FORMAT.md` section 11.
