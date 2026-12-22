@@ -78,7 +78,7 @@ async function render(page: Page, name: string, enabled: boolean) {
 }
 
 async function enterPin(page: Page, action: "Save test" | "Save class") {
-  await expect(page.getByRole("heading", { name: "Set teacher PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN (for your teacher only)" })).toBeVisible();
   await page.getByLabel("4-digit PIN").fill("1264");
   await page.getByLabel("Repeat PIN").fill("1264");
   await page.getByRole("button", { name: action, exact: true }).click();
@@ -110,7 +110,7 @@ async function expectHome(page: Page, classLabel?: string) {
   await expect(page.locator(".scan-illustration")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "How it works" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Class options" })).toHaveCount(classLabel ? 1 : 0);
-  await expect(page.locator(".phone-version")).toHaveText("Ednovera Secretary 1.4.1");
+  await expect(page.locator(".phone-version")).toHaveText("Ednovera Secretary 1.4.2");
   if (classLabel) await expect(page.locator(".home-class")).toHaveText("Class: " + classLabel);
   else await expect(page.locator(".home-class")).toHaveCount(0);
 }

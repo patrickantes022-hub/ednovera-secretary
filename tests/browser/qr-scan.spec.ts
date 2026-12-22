@@ -68,7 +68,7 @@ test("still images work without camera access or ImageBitmap and collect a singl
     await choosePart(part, last);
     if (!last) await expect(page.getByRole("progressbar")).toHaveAttribute("value", String(index + 2));
   }
-  await expect(page.getByRole("heading", { name: "Set teacher PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN (for your teacher only)" })).toBeVisible();
   expect(outbound).toEqual([]);
 });
 

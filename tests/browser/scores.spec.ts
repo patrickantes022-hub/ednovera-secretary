@@ -246,7 +246,7 @@ test("enters, sends and manages Form 14 test scores on a phone", async ({ page, 
 
   // ---- the teacher PIN protects removing a test ----
   await page.getByRole("button", { name: "Remove this test from the phone" }).click();
-  await expect(page.getByRole("heading", { name: "Remove this test?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN needed to remove this test" })).toBeVisible();
   await page.getByLabel("Teacher PIN").fill("0000");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("That PIN does not match.")).toBeVisible();

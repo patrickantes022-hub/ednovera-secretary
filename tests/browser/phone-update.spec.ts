@@ -51,7 +51,7 @@ for (const [width, height] of [[390, 844], [360, 740]]) {
   test(`Home update controls fit ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("./");
-    await expect(page.getByText("Ednovera Secretary 1.4.1")).toBeVisible();
+    await expect(page.getByText("Ednovera Secretary 1.4.2")).toBeVisible();
     await expect(page.getByRole("button", { name: "Check for update" })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     if (process.env.P1_RENDERS) await page.screenshot({ path: join(process.env.P1_RENDERS, `P1-home-${width}x${height}.png`) });

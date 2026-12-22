@@ -1,19 +1,30 @@
-import { drawSecretaryQr } from "../../app/src/components/attendance/secretaryQrDrawing";
+import QRCode from "qrcode";
+
+function fixtureQr(text: string) {
+  return QRCode.create([{ data: Buffer.from(text, "ascii"), mode: "byte" }], { errorCorrectionLevel: "M" }).modules;
+}
+
+export function qrModuleCount(text: string) {
+  return fixtureQr(text).size;
+}
 
 type Pixels = { data: Uint8ClampedArray; width: number; height: number };
 
 export function screenPhoto(text: string, pitch: number, { width = 1280, height = 720, offsetX = 0, blur = 0.6 } = {}): Pixels {
-  const drawing = drawSecretaryQr(text)!;
-  const modules = new Uint8Array(drawing.size * drawing.size);
-  for (const [, x, y, run] of drawing.path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
-    const start = Number(y) * drawing.size + Number(x);
-    modules.fill(1, start, start + Number(run));
+  const qr = fixtureQr(text);
+  const margin = 4;
+  const size = qr.size + 2 * margin;
+  const modules = new Uint8Array(size * size);
+  for (let row = 0; row < qr.size; row++) {
+    for (let col = 0; col < qr.size; col++) {
+      if (qr.get(row, col)) modules[(row + margin) * size + col + margin] = 1;
+    }
   }
-  const left = (width - drawing.size * pitch) / 2 + offsetX + 0.27;
-  const top = (height - drawing.size * pitch) / 2 + 0.61;
+  const left = (width - size * pitch) / 2 + offsetX + 0.27;
+  const top = (height - size * pitch) / 2 + 0.61;
   function blackAt(x: number, y: number) {
     const col = Math.floor((x - left) / pitch), row = Math.floor((y - top) / pitch);
-    return col >= 0 && row >= 0 && col < drawing.size && row < drawing.size ? modules[row * drawing.size + col] : 0;
+    return col >= 0 && row >= 0 && col < size && row < size ? modules[row * size + col] : 0;
   }
   const data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {

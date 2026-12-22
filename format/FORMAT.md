@@ -334,3 +334,16 @@ Before a version 1 file that would leave details behind (an arrival time, anythi
 Times, reasons and letter ticks stay only until the teacher's receipt is confirmed ("Yes"), then they are removed. The marks, and whether a tardy was an arrival or leaving class, stay as before. A cancelled or failed send removes nothing. A file already saved or shared is outside the app and cannot be removed by it. The phone's browser storage is not encrypted by the PIN.
 
 Vectors: `attendanceFileV2` in `TEST_VECTORS.json` (`nonceHex`, `aadHex`, `plaintext`, `fileHex`, `fileBase64`, `fileText`).
+
+
+## Teacher PIN reset (Secretary 1.4.2 / Ednovera 2.1.18)
+
+This offline exchange does not change QR, file or stored data formats. The phone generates a fresh memory-only eight-character phone code using crypto.getRandomValues over A-Z2-7. The display adds a hyphen after four characters. Unlocked Ednovera requires current adviser authority and an active link for that class, then normalizes the input by uppercasing ASCII letters and stripping spaces and hyphens. It computes the first eight RFC 4648 base32 characters (no padding) of HMAC-SHA256 with the attendance link key and UTF-8 message:
+
+    pin-reset:v1:<link_id>:<normalized_phone_code>
+
+The phone compares all eight characters without early exit. Five wrong attempts replace the phone code. Successful confirmation consumes the code before the new PIN is chosen; leaving or reloading discards the attempt. Stopping the link removes the key on Ednovera and makes confirmation unavailable. The phone updates the class PIN and, only when salt and hash both match the old class PIN, the answer PIN in one transaction. Separately set answer PINs cannot be reset this way. Days, test records, scans, roster and link data stay intact. A PIN reset does not carry out the originally requested action.
+
+Fictional shared test vector: key bytes 0, 1, ..., 31; link ID 0123456789abcdef; phone code ABCD-2345; reset code HQMR-Y4TV.
+
+The PIN prevents mistakes and casual changes. A person with technical tools, or who clears the browser's data, can still get around it on their own phone. Imported attendance is always checked by the teacher.

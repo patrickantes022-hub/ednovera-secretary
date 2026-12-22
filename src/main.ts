@@ -1,5 +1,6 @@
 import { showPhoneUpdateNote, watchForPhoneUpdate } from "./phoneUpdate";
 import { openCodeScanner } from "./scanCode";
+import { showPinRecovery } from "./pinRecovery";
 import { createPhoneChecker } from "./phoneChecker";
 import { createTabGuard } from "./tabGuard";
 import notices from "../THIRD_PARTY_NOTICES?raw";
@@ -13,7 +14,7 @@ import {
   testRoster, wrongClass, type Change,
 } from "./scores";
 import {
-  basicLosses, claimStorage, dbName, makeAttendanceFile, makePin, NewerData, openStorage, readClass, refreshRoster, sameRosterContent, sentDays,
+  basicLosses, claimStorage, dbName, makeAttendanceFile, makePin, NewerData, openStorage, readClass, resetClassPin, refreshRoster, sameRosterContent, sentDays,
   StaleClass, writeClass,
   type BasicLosses, type Day, type PhoneClass,
 } from "./storage";
@@ -119,7 +120,7 @@ function finishClassScan(flow: ClassScan, status: string) {
 async function acceptSetup(setup: Setup, flow: ClassScan) {
   if (!current) return setPin(setup, flow);
   if (current.setup.linkId !== setup.linkId) {
-    return askPin("Change class", [flow.notice, "Ask your teacher to enter the PIN for this phone."].filter(Boolean).join(" "),
+    return askPin("Teacher PIN needed to change to a different class", flow.notice || "This protects the class already on this phone.",
       () => showReplacement(setup, flow), flow.back);
   }
   if (current.setup.key !== setup.key || setup.rosterVersion < current.setup.rosterVersion) {
@@ -136,9 +137,11 @@ async function acceptSetup(setup: Setup, flow: ClassScan) {
 }
 
 function setPin(setup: Setup, flow: ClassScan, cancel = flow.back) {
-  show(`<h1>Set teacher PIN</h1><p>${escape(setup.label)} · ${escape(setup.year)}</p>
+  show(`<h1>Teacher PIN (for your teacher only)</h1><p>${escape(setup.label)} · ${escape(setup.year)}</p>
     ${statusBanner(flow.notice)}
-    <p>Ask your teacher to choose a 4-digit PIN. You can mark attendance without it.</p>
+    <p>Your teacher chooses this PIN and keeps it secret. Don't share it with classmates.</p>
+    <p>You don't need it to mark attendance, save days or send them to your teacher.</p>
+    <p>It is needed only to: remove this class · change to a different class · change a day sent more than 30 days ago · remove a test.</p>
     <form class="stack">${pinField("4-digit PIN", "pin")}${pinField("Repeat PIN", "repeat")}
     ${errorSlot}<button class="primary" type="submit">Save class</button><button type="button" id="cancel">Cancel</button></form>`);
   click("cancel", cancel);
@@ -154,7 +157,7 @@ function setPin(setup: Setup, flow: ClassScan, cancel = flow.back) {
 
 function askPin(title: string, description: string, verified: () => void, cancel = home) {
   if (!current) return home();
-  promptPin(current.pin, title, description, verified, cancel);
+  promptPin(current.pin, title, description, verified, cancel, recoverPin);
 }
 
 function showReplacement(setup: Setup, flow: ClassScan) {
@@ -232,7 +235,7 @@ function openDay(date: string) {
   const lastSent = current.days[date]?.lastSentAt;
   const cutoff = addDays(today(), -dayLimit);
   if (lastSent && lastSent < cutoff) {
-    return askPin("Edit a sent day", "Ask your teacher to enter the PIN. This day was sent more than 30 days ago.",
+    return askPin("Teacher PIN needed to change an old attendance day", "This day was sent more than 30 days ago.",
       () => showDay(date), showMonth);
   }
   showDay(date);
@@ -546,7 +549,7 @@ function showOptions() {
   click("back", home);
   click("scan-code", () => scan("attendance", showOptions));
   click("help", () => showHelp(showOptions));
-  click("remove", () => askPin("Remove this class?", "Ask your teacher to enter the PIN.", showRemoval, showOptions));
+  click("remove", () => askPin("Teacher PIN needed to remove this class", "This protects the class and its saved days on this phone.", showRemoval, showOptions));
 }
 
 function showRemoval() {
@@ -651,7 +654,7 @@ function showTest(eventId: number) {
   click("back", showTests);
   click("scan-code", () => scan("scores", () => showTest(eventId)));
   click("send-scores", () => showSendScores(eventId));
-  click("remove-test", () => askPin("Remove this test?", "Ask your teacher to enter the PIN. This removes the test and the scores entered for it from this phone.",
+  click("remove-test", () => askPin("Teacher PIN needed to remove this test", "This removes the test and the scores entered for it from this phone.",
     () => showRemoveTest(eventId), () => showTest(eventId)));
   for (const button of app.querySelectorAll<HTMLButtonElement>("[data-subject]")) {
     button.onclick = () => showSubject(eventId, Number(button.dataset.subject));
@@ -923,6 +926,17 @@ async function useThisTab() {
 }
 
 // Reads the latest records. Screens and saved copies from before another tab had the app are dropped.
+function recoverPin(back: () => void) {
+  if (!current) return back();
+  const expected = current;
+  showPinRecovery(expected.setup, back, async (pin, active) => {
+    current = await resetClassPin(db, expected, pin, active);
+    // Never carry a PIN-gated destructive action across a reset.
+    note = "The Teacher PIN was changed. Your saved records are still on this phone.";
+    if (active()) home();
+  });
+}
+
 async function openApp() {
   const before = takenOver;
   try {
@@ -936,7 +950,7 @@ async function openApp() {
     current = await readClass(db);
     // Another tab may have taken over while this one was opening.
     if (takenOver !== before) return;
-    checker = createPhoneChecker(db, () => current?.pin, home, back => scan("answers", back));
+    checker = createPhoneChecker(db, () => current?.pin, home, back => scan("answers", back), recoverPin);
     unblockApp();
     home();
   } catch (error) {

@@ -103,7 +103,12 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
   await shot("01-setup-offline");
   await page.getByRole("button", { name: "Attendance", exact: true }).click();
   await page.getByRole("button", { name: "Scan class code", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Set teacher PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN (for your teacher only)" })).toBeVisible();
+  await expect(page.getByText("Your teacher chooses this PIN and keeps it secret. Don't share it with classmates.", { exact: true })).toBeVisible();
+  await expect(page.getByText("You don't need it to mark attendance, save days or send them to your teacher.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/It is needed only to: remove this class.*more than 30 days ago.*remove a test/)).toBeVisible();
+  const p3 = process.env.P3_SCREENSHOTS;
+  if (p3) await page.screenshot({ path: `${p3}/phone-attendance-pin-setup.png` });
   await page.getByLabel("4-digit PIN").fill("1264");
   await page.getByLabel("Repeat PIN").fill("1264");
   await page.getByRole("button", { name: "Save class" }).click();
@@ -174,7 +179,9 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
 
   await page.clock.setFixedTime(new Date("2026-12-22T04:00:00Z"));
   await open("2026-11-03");
-  await expect(page.getByRole("heading", { name: "Edit a sent day" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN needed to change an old attendance day" })).toBeVisible();
+  await expect(page.getByText("Only your teacher should enter this.", { exact: true })).toBeVisible();
+  if (p3) await page.screenshot({ path: `${p3}/phone-old-attendance-pin-prompt.png` });
   await page.getByLabel("Teacher PIN").fill("0000");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("That PIN does not match.")).toBeVisible();
@@ -198,7 +205,7 @@ test("marks, sends and manages attendance offline", async ({ page, context }) =>
 
   const replacement = { ...setup, linkId: "1234567890abcdef", label: "Grade 8 - Fictional Cedar" };
   await scan(replacement);
-  await expect(page.getByRole("heading", { name: "Change class" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN needed to change to a different class" })).toBeVisible();
   await page.getByLabel("Teacher PIN").fill("1264");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Replacing this class will erase its unsent days.", { exact: false })).toBeVisible();

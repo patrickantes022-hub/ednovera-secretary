@@ -8,6 +8,14 @@ export const pinField = (label: string, name: string) =>
 let cameraCleanup: (() => void) | undefined;
 
 let blocker: HTMLElement | undefined;
+let leaveScreen: (() => void) | undefined;
+export function onLeaveScreen(cleanup: () => void) {
+  leaveScreen = cleanup;
+}
+function discardScreen() {
+  leaveScreen?.();
+  leaveScreen = undefined;
+}
 
 export function setCamera(stop: () => void) {
   // A camera opened behind a blocking message is closed again at once.
@@ -23,6 +31,7 @@ export function stopCamera() {
 /** Replaces the app with one message and one button. Nothing behind it can be used until `unblockApp`. */
 export function blockApp(title: string, text: string, label?: string, action?: () => void | Promise<void>) {
   stopCamera();
+  discardScreen();
   app.hidden = true;
   app.dataset.updateSafe = "false";
   blocker?.remove();
@@ -48,6 +57,7 @@ export function unblockApp() {
 
 export function show(html: string, { updateSafe = false } = {}) {
   // Editing and review screens opt out by default, including screens added later.
+  discardScreen();
   app.dataset.updateSafe = String(updateSafe);
   stopCamera();
   app.innerHTML = html;
@@ -100,6 +110,8 @@ export function handleSubmit(action: (values: FormData) => Promise<void>) {
     if (button.disabled) return;
     const cancel = form.querySelector<HTMLButtonElement>('#cancel');
     button.disabled = true;
+    const forgot = form.querySelector<HTMLButtonElement>('#forgot-pin');
+    if (forgot) forgot.disabled = true;
     if (cancel) cancel.disabled = true;
     try {
       await action(new FormData(form));
@@ -107,16 +119,22 @@ export function handleSubmit(action: (values: FormData) => Promise<void>) {
       message(saveProblem("The phone could not save the change", error, "tap the button again"));
     } finally {
       button.disabled = false;
+      if (forgot) forgot.disabled = false;
       if (cancel) cancel.disabled = false;
     }
   });
 }
 
-export function promptPin(expected: Pin, title: string, description: string, verified: () => void | Promise<void>, cancel: () => void) {
-  show(`<h1>${title}</h1><p>${description}</p><form class="stack">
+export function promptPin(expected: Pin, title: string, description: string, verified: () => void | Promise<void>, cancel: () => void,
+  recover?: (back: () => void) => void, separateAnswerPin = false) {
+  const reopen = () => promptPin(expected, title, description, verified, cancel, recover, separateAnswerPin);
+  show(`<h1>${title}</h1><p>Only your teacher should enter this.</p><p>${description}</p><form class="stack">
     ${pinField("Teacher PIN", "pin")}${errorSlot}<button type="submit" class="primary">Continue</button>
+    ${recover ? '<button type="button" id="forgot-pin">Forgot PIN?</button>' : ""}
+    ${separateAnswerPin ? "<p>Ask the teacher who set this PIN. You can still scan and send sheets without it.</p>" : ""}
     <button type="button" id="cancel">Cancel</button></form>`);
   click("cancel", cancel);
+  if (recover) click("forgot-pin", () => recover(reopen));
   handleSubmit(async values => {
     const entered = String(values.get("pin"));
     if (!/^\d{4}$/.test(entered) || !(await matchesPin(entered, expected))) return message("That PIN does not match. Ask your teacher to enter the correct 4-digit PIN.");

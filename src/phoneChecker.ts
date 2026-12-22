@@ -17,7 +17,7 @@ import { openSheetPreviewWorker } from "./omr/sheetPreviewWorker";
 import { readPhotoRaster, type SheetRaster } from "./photo";
 import { removeCaptures } from "./scanBatch";
 import {
-  makePin, readAnswers, saveProblem, StaleClass, writeAnswers, type AnswerDraft, type AnswerTest, type PhoneAnswers, type Pin,
+  makePin, readAnswers, samePin, saveProblem, StaleClass, writeAnswers, type AnswerDraft, type AnswerTest, type PhoneAnswers, type Pin,
 } from "./storage";
 import { app, click, errorSlot, escape, handleSubmit, message, pinField, promptPin, scanCodeButton, scanIllustration, setCamera, show, statusBanner } from "./view";
 
@@ -86,8 +86,12 @@ type SecondReading = { result: ReadResult; width: number; height: number };
 const undoWindow = 7000;
 type DuplicateChoices = Record<"keep" | "replace" | "skip", () => void | Promise<void>>;
 
-export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefined, home: () => void, scanCode: (back: () => void) => void) {
+export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefined, home: () => void, scanCode: (back: () => void) => void, recoverPin: (back: () => void) => void) {
   let saved: PhoneAnswers | undefined;
+  function answerPinPrompt(expected: Pin, title: string, description: string, verify: () => void | Promise<void>, back: () => void) {
+    const shared = samePin(expected, classPin());
+    promptPin(expected, title, description, verify, back, shared ? recoverPin : undefined, !shared);
+  }
   let audio: AudioContext | undefined;
   const cameraAppCrops = new Map<string, AnswerDraft["crops"]>();
 
@@ -185,9 +189,11 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
     }
     const pin = saved?.pin ?? classPin();
     if (pin) return install(pin);
-    show(`<h1>Set teacher PIN</h1><p>${summary(session)}</p>
+    show(`<h1>Teacher PIN (for your teacher only)</h1><p>${summary(session)}</p>
       ${statusBanner(routed)}
-      <p>Ask your teacher to choose a 4-digit PIN. You can scan sheets without it.</p>
+      <p>Your teacher chooses this PIN and keeps it secret. Don't share it with classmates.</p>
+      <p>You don't need it to scan sheets or send results.</p>
+      <p>It is needed only to replace a changed test that already has scans, remove a test, or clear scans that were sent.</p>
       <form class="stack">${pinField("4-digit PIN", "pin")}${pinField("Repeat PIN", "repeat")}
       ${errorSlot}<button class="primary" type="submit">Save test</button><button type="button" id="cancel">Cancel</button></form>`);
     click("cancel", back);
@@ -216,7 +222,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
       click("check-first", () => queue(test, next => changedTest(next, details, keyChanged, install, routed)));
       click("use-new", () => {
         if (!saved) return;
-        promptPin(saved.pin, "Use the new test", `Enter the teacher PIN to replace the old test and remove its ${count}.`,
+        answerPinPrompt(saved.pin, "Teacher PIN needed to replace this test", `Replacing the test removes its ${count} from this phone.`,
           install, () => choose(received));
       });
       click("keep-old", () => overview(test, routed));
@@ -239,7 +245,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
     click("begin-four", () => begin(test, true));
     click("checks-list", () => queue(test, overview));
     click("send", () => send(test));
-    click("remove", () => removeTest(test, "Remove this test", () => overview(test, note)));
+    click("remove", () => removeTest(test, "Teacher PIN needed to remove this test", () => overview(test, note)));
     const preference = app.querySelector<HTMLInputElement>("#review-now")!;
     preference.onchange = async () => {
       if (!saved) return;
@@ -1065,9 +1071,9 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
     click("keep", () => overview(current));
     const back = () => afterReceipt(current, batch);
     click("clear", () => {
-      if (!left) return removeTest(current, label, back);
+      if (!left) return removeTest(current, "Teacher PIN needed to clear this test", back);
       if (!saved) return;
-      promptPin(saved.pin, label, `Enter the teacher PIN to remove the ${scanCount(sent)} in that file.`, async () => {
+      answerPinPrompt(saved.pin, "Teacher PIN needed to clear sent scans", `This removes the ${scanCount(sent)} in that file from this phone.`, async () => {
         try {
           if (await saveTest(rest)) overview(rest, `Cleared the ${scanCount(sent)} sent. ${scanCount(left)} still on this phone to review or send.`);
         } catch (error) { message(saveProblem("The phone could not clear the sent scans", error, "tap Continue again")); }
@@ -1077,7 +1083,7 @@ export function createPhoneChecker(db: IDBDatabase, classPin: () => Pin | undefi
 
   function removeTest(test: AnswerTest, title: string, back: () => void) {
     if (!saved) return;
-    promptPin(saved.pin, title, "Enter the teacher PIN to remove the test and its scans.", clearTest, back);
+    answerPinPrompt(saved.pin, title, "The test and its scans will be removed from this phone.", clearTest, back);
     async function clearTest() {
       if (!saved) return;
       const tests = { ...saved.tests };

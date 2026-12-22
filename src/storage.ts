@@ -129,6 +129,43 @@ export function claimStorage(db: IDBDatabase): Promise<void> {
   });
 }
 
+export function samePin(a: Pin | undefined, b: Pin | undefined): boolean {
+  return !!a && !!b && a.salt === b.salt && a.hash === b.hash;
+}
+
+/** Update only the class PIN and any answer PIN shared with it, in one guarded write. */
+export function resetClassPin(db: IDBDatabase, expected: PhoneClass, pin: Pin, active: () => boolean): Promise<PhoneClass> {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("phone", "readwrite");
+    const store = transaction.objectStore("phone");
+    const format = store.get(formatKey);
+    const owner = store.get(ownerKey);
+    const attendance = store.get(classKey);
+    const answers = store.get(answersKey);
+    let refused: Error | undefined;
+    let next: PhoneClass;
+    answers.onsuccess = () => {
+      const saved: PhoneClass | undefined = attendance.result;
+      const answer: PhoneAnswers | undefined = answers.result;
+      refused = format.result > dataFormat ? new NewerData()
+        : owner.result !== tabId ? new OtherTab()
+        : !active() || !saved || saved.revision !== expected.revision || saved.setup.linkId !== expected.setup.linkId ? new StaleClass() : undefined;
+      if (refused || !saved) return transaction.abort();
+      next = { ...saved, pin, revision: crypto.randomUUID() };
+      store.put(next, classKey);
+      if (answer && samePin(answer.pin, saved.pin)) {
+        store.put({ ...answer, pin, revision: crypto.randomUUID() }, answersKey);
+      }
+    };
+    transaction.oncomplete = () => resolve(next);
+    transaction.onabort = () => {
+      if (refused instanceof NewerData) events?.updated();
+      if (refused instanceof OtherTab) events?.replaced();
+      reject(refused ?? transaction.error);
+    };
+  });
+}
+
 export function readClass(db: IDBDatabase): Promise<PhoneClass | undefined> {
   return readPhoneRecord(db, classKey);
 }

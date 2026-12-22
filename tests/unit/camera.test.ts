@@ -2,16 +2,10 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prepareZXingModule } from "zxing-wasm/reader";
-import { drawSecretaryQr } from "../../../app/src/components/attendance/secretaryQrDrawing";
 import { createQrDecoder, readZxingQr } from "../../src/qrDecodeEngine";
 import { AnswerSessionScanner, RequestScanner, SetupScanner } from "../../src/format";
 import vectors from "../../format/TEST_VECTORS.json";
-import { screenPhoto } from "../qr-screen-fixture";
-
-vi.mock("../../../app/src/vendor/qrcode-generator/qrcode.esm.js", () => {
-  const require = createRequire(import.meta.url);
-  return { default: require("../../../app/src/vendor/qrcode-generator/qrcode.esm.js").default };
-});
+import { qrModuleCount, screenPhoto } from "../qr-screen-fixture";
 
 beforeAll(async () => {
   const require = createRequire(import.meta.url);
@@ -31,7 +25,7 @@ function shuffled<T>(items: T[]) {
 }
 
 function image(text: string, pitch = 3.2) {
-  // Render the same desktop SVG path on a 1280×720 camera grid with blur and moiré.
+  // Render the same byte mode, correction level M and quiet zone on a 1280×720 camera grid with blur and moiré.
   return screenPhoto(text, pitch) as ImageData;
 }
 
@@ -43,7 +37,7 @@ describe("version-2 QR frames through the camera decoder", () => {
   ] as const)("joins photographed %s frames in random order with duplicates", async (kind, fixture, Scanner) => {
     const scanner = new Scanner();
     const decode = createQrDecoder(undefined);
-    const modules = fixture.parts.map(part => drawSecretaryQr(part)!.modules);
+    const modules = fixture.parts.map(qrModuleCount);
     console.log(kind, fixture.parts.length, "frames:", modules.join(", "));
     expect(Math.max(...modules)).toBeLessThanOrEqual(49);
     let result;

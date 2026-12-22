@@ -166,7 +166,11 @@ test("checks photographed personal sheets and returns scans in order without a s
   await expect(page.getByText("Ready to use offline.", { exact: true })).toBeVisible();
   await button("Check answer sheets").click();
   await button("Scan test code").click();
-  await expect(page.getByRole("heading", { name: "Set teacher PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teacher PIN (for your teacher only)" })).toBeVisible();
+  await expect(page.getByText("Your teacher chooses this PIN and keeps it secret. Don't share it with classmates.", { exact: true })).toBeVisible();
+  await expect(page.getByText("You don't need it to scan sheets or send results.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/replace a changed test that already has scans/)).toBeVisible();
+  if (process.env.P3_SCREENSHOTS) await page.screenshot({ path: `${process.env.P3_SCREENSHOTS}/phone-answer-sheets-pin-setup.png` });
   await page.getByLabel("4-digit PIN").fill("1264");
   await page.getByLabel("Repeat PIN").fill("1264");
   await button("Save test").click();
@@ -271,7 +275,11 @@ function actions(page: Page) {
       await page.locator("#qr-photo-file").setInputFiles(sessionPhoto(value));
     },
     async newPin() {
-      await page.getByLabel("4-digit PIN").fill("1264");
+      await expect(page.getByText("Your teacher chooses this PIN and keeps it secret. Don't share it with classmates.", { exact: true })).toBeVisible();
+  await expect(page.getByText("You don't need it to scan sheets or send results.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/replace a changed test that already has scans/)).toBeVisible();
+  if (process.env.P3_SCREENSHOTS) await page.screenshot({ path: `${process.env.P3_SCREENSHOTS}/phone-answer-sheets-pin-setup.png` });
+  await page.getByLabel("4-digit PIN").fill("1264");
       await page.getByLabel("Repeat PIN").fill("1264");
       await button("Save test").click();
     },
