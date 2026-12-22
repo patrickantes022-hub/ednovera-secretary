@@ -342,7 +342,7 @@ This offline exchange does not change QR, file or stored data formats. The phone
 
     pin-reset:v1:<link_id>:<normalized_phone_code>
 
-The phone compares all eight characters without early exit. Five wrong attempts replace the phone code. Successful confirmation consumes the code before the new PIN is chosen; leaving or reloading discards the attempt. Stopping the link removes the key on Ednovera and makes confirmation unavailable. The phone updates the class PIN and, only when salt and hash both match the old class PIN, the answer PIN in one transaction. Separately set answer PINs cannot be reset this way. Days, test records, scans, roster and link data stay intact. A PIN reset does not carry out the originally requested action.
+The phone compares all eight characters without early exit. Five wrong attempts replace the phone code. Successful confirmation consumes the code before the new PIN is chosen; leaving or reloading discards the attempt. Stopping the link removes the key on Ednovera and prevents issuing new reset codes. A code already given out works until that phone screen is left. The phone updates the class PIN and, only when salt and hash both match the old class PIN, the answer PIN in one transaction. Separately set answer PINs cannot be reset this way. Days, test records, scans, roster and link data stay intact. A PIN reset does not carry out the originally requested action.
 
 Fictional shared test vector: key bytes 0, 1, ..., 31; link ID 0123456789abcdef; phone code ABCD-2345; reset code HQMR-Y4TV.
 

@@ -12,9 +12,11 @@ let leaveScreen: (() => void) | undefined;
 export function onLeaveScreen(cleanup: () => void) {
   leaveScreen = cleanup;
 }
-function discardScreen() {
-  leaveScreen?.();
+export function discardScreen(): boolean {
+  const cleanup = leaveScreen;
   leaveScreen = undefined;
+  cleanup?.();
+  return cleanup !== undefined;
 }
 
 export function setCamera(stop: () => void) {

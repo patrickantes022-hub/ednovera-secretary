@@ -4,7 +4,7 @@ import { showPinRecovery } from "./pinRecovery";
 import { createPhoneChecker } from "./phoneChecker";
 import { createTabGuard } from "./tabGuard";
 import notices from "../THIRD_PARTY_NOTICES?raw";
-import { app, blockApp, click, errorSlot, escape, handleSubmit, message, pinField, promptPin, scanCodeButton, scanIllustration, show, statusBanner, stopCamera, unblockApp } from "./view";
+import { app, blockApp, click, discardScreen, errorSlot, escape, handleSubmit, message, pinField, promptPin, scanCodeButton, scanIllustration, show, statusBanner, stopCamera, unblockApp } from "./view";
 import { addDays, dayName, monthName, nextMonth, today } from "./dates";
 import {
   attendanceText, encryptFile, isClassDay, rosterOn, scoresText, type ScoresRequest, type Setup,
@@ -985,5 +985,14 @@ async function start() {
   }
 }
 
-window.addEventListener("pagehide", () => stopCamera());
+// Discard recovery on real page departure, not on app switching/visibility changes.
+let resetLeftOnPageHide = false;
+window.addEventListener("pagehide", () => {
+  stopCamera();
+  resetLeftOnPageHide = discardScreen() || resetLeftOnPageHide;
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted && resetLeftOnPageHide && !app.hidden) home();
+  resetLeftOnPageHide = false;
+});
 void start();

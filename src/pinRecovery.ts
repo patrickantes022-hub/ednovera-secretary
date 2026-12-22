@@ -15,7 +15,13 @@ export function showPinRecovery(setup: Setup, back: () => void,
       autocapitalize="characters" spellcheck="false" autocomplete="off"></label>
       ${errorSlot}<button class="primary" type="submit">Check reset code</button>
       <button type="button" id="cancel">Back</button></form>`);
-  onLeaveScreen(() => { code = ""; });
+  const codeText = document.getElementById("phone-code")!;
+  const resetField = document.querySelector<HTMLInputElement>('input[name="reset"]')!;
+  onLeaveScreen(() => {
+    code = "";
+    codeText.textContent = "";
+    resetField.value = "";
+  });
   click("cancel", back);
   handleSubmit(async values => {
     if (!code) return;
@@ -41,7 +47,11 @@ export function showPinRecovery(setup: Setup, back: () => void,
       <form class="stack">${pinField("New 4-digit PIN", "pin")}${pinField("Repeat PIN", "repeat")}
         ${errorSlot}<button class="primary" type="submit">Save new PIN</button>
         <button type="button" id="cancel">Back</button></form>`);
-    onLeaveScreen(() => { active = false; });
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="pin"], input[name="repeat"]'));
+    onLeaveScreen(() => {
+      active = false;
+      for (const input of inputs) input.value = "";
+    });
     click("cancel", back);
     handleSubmit(async values => {
       const pin = String(values.get("pin"));

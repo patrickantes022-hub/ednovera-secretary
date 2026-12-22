@@ -127,3 +127,84 @@ test("a different answer PIN cannot reset from answers and is untouched by the c
   await expect(page.getByRole("link", { name: "Class options" })).toBeVisible();
   expect((await stored(page)).answers).toEqual(before.answers);
 });
+
+test("page departure discards reset and accepted code; app switching preserves the current challenge", async ({ page }) => {
+  await seed(page, false);
+  const before = await stored(page);
+  await openReset(page);
+  const first = await phone(page);
+  await page.getByLabel("Reset code").fill(reset(first));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await phone(page)).toBe(first);
+  expect(await page.getByLabel("Reset code").inputValue()).toBe(reset(first));
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+  await expect(page.locator("#phone-code")).toHaveText("");
+  await expect(page.getByLabel("Reset code")).toHaveValue("");
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(page.getByRole("link", { name: "Class options" })).toBeVisible();
+  await openReset(page);
+  expect(await phone(page)).not.toBe(first);
+  await enter(page, reset(first));
+  await expect(page.getByText("That reset code doesn't match", { exact: false })).toBeVisible();
+  const accepted = reset(await phone(page));
+  await enter(page, accepted);
+  await page.getByLabel("New 4-digit PIN").fill("2468");
+  await page.getByLabel("Repeat PIN").fill("2468");
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  });
+  await expect(page.getByLabel("New 4-digit PIN")).toHaveValue("");
+  await expect(page.getByLabel("Repeat PIN")).toHaveValue("");
+  // Hashing has completed; the cancelled recovery must not commit.
+  await expect(page.getByRole("button", { name: "Save new PIN" })).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await expect(page.getByRole("link", { name: "Class options" })).toBeVisible();
+  await openReset(page);
+  await enter(page, accepted);
+  await expect(page.getByText("That reset code doesn't match", { exact: false })).toBeVisible();
+  expect(await stored(page)).toEqual(before);
+});
+
+test("takeover scrubs recovery code and inputs in the blocked document", async ({ page, context }) => {
+  await seed(page, false);
+  const before = await stored(page);
+  await openReset(page);
+  const first = await phone(page);
+  await page.getByLabel("Reset code").fill(reset(first));
+  const other = await context.newPage();
+  await other.goto("./");
+  await other.getByRole("button", { name: "Use this tab" }).click();
+  await expect(page.getByText("Ednovera is open in another tab", { exact: true })).toBeVisible();
+  await expect(page.locator("#phone-code")).toHaveText("");
+  await expect(page.locator('input[name="reset"]')).toHaveValue("");
+  await page.getByRole("button", { name: "Use this tab" }).click();
+  await openReset(page);
+  expect(await phone(page)).not.toBe(first);
+  await enter(page, reset(first));
+  await expect(page.getByText("That reset code doesn't match", { exact: false })).toBeVisible();
+  expect(await stored(page)).toEqual(before);
+  await other.close();
+});
+
+test("lock takeover during PIN hashing clears typed PINs and refuses the stale save", async ({ page }) => {
+  await seed(page, false);
+  const before = await stored(page);
+  await openReset(page);
+  await enter(page, reset(await phone(page)));
+  await page.getByLabel("New 4-digit PIN").fill("2468");
+  await page.getByLabel("Repeat PIN").fill("2468");
+  // Steal the real Web Lock in the same event turn as submission, before its
+  // async hash can finish. This triggers the same loss callback as another tab.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    void navigator.locks.request("ednovera-secretary:/h2/", { steal: true }, () => new Promise<void>(() => {}));
+  });
+  await expect(page.getByText("Ednovera is open in another tab", { exact: true })).toBeVisible();
+  await expect(page.locator('input[name="pin"]')).toHaveValue("");
+  await expect(page.locator('input[name="repeat"]')).toHaveValue("");
+  await expect(page.locator('#app button[type="submit"]')).toBeEnabled();
+  expect(await stored(page)).toEqual(before);
+});
